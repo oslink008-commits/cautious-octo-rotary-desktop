@@ -1,0 +1,48 @@
+name: Ubuntu GNOME + Cloudflare VNC
+
+on:
+  workflow_dispatch:
+
+jobs:
+  desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180 # Tự tắt sau 3 tiếng (tối đa được 360)
+
+    steps:
+      - name: 1. Cài đặt GNOME, TigerVNC và noVNC
+        run: |
+          sudo apt-get update -y
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            ubuntu-desktop gnome-terminal dbus-x11 \
+            tigervnc-standalone-server tigervnc-common \
+            novnc websockify
+
+      - name: 2. Cấu hình và khởi chạy VNC + Websockify
+        run: |
+          mkdir -p ~/.vnc
+          echo "MatKhauCuaBan123" | vncpasswd -f > ~/.vnc/passwd
+          chmod 600 ~/.vnc/passwd
+
+          cat << 'EOF' > ~/.vnc/xstartup
+          #!/bin/sh
+          unset SESSION_MANAGER
+          unset DBUS_SESSION_BUS_ADDRESS
+          export XDG_SESSION_TYPE=x11
+          export GDK_BACKEND=x11
+          export XDG_CURRENT_DESKTOP=GNOME
+          export GNOME_SHELL_SESSION_MODE=ubuntu
+          exec dbus-run-session -- gnome-session --session=ubuntu
+          EOF
+          chmod +x ~/.vnc/xstartup
+
+          vncserver :1 -geometry 1280x720 -depth 24 -localhost yes
+          websockify --web=/usr/share/novnc/ 6080 localhost:5901 > /tmp/novnc.log 2>&1 &
+          sleep 3
+          ss -tulpn | grep -E "5901|6080" || true
+
+      - name: 3. Tải và chạy Cloudflare Tunnel
+        run: |
+          wget -q https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -O cloudflared
+          chmod +x cloudflared
+          echo "=== ĐỢI LINK TRYCLOUDFLARE XUẤT HIỆN BÊN DƯỚI ==="
+          ./cloudflared tunnel --no-autoupdate --url http://localhost:6080
