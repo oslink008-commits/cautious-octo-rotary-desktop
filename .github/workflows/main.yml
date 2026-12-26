@@ -1,4 +1,26 @@
-- name: 2. Cấu hình và khởi chạy VNC + Websockify
+name: Ubuntu GNOME + Cloudflare VNC
+
+on:
+  workflow_dispatch:
+
+jobs:
+  desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180 # Tối đa 360 phút (6 tiếng)
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: 1. Cài đặt GNOME, TigerVNC và noVNC
+        run: |
+          sudo apt-get update -y
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            ubuntu-desktop gnome-terminal dbus-x11 xfce4 \
+            tigervnc-standalone-server tigervnc-common \
+            novnc websockify
+
+      - name: 2. Cấu hình và khởi chạy VNC + Websockify
         run: |
           mkdir -p ~/.vnc ~/.config/tigervnc
           echo "VncPass1" | vncpasswd -f > ~/.vnc/passwd
@@ -32,3 +54,25 @@
           nohup websockify --web=/usr/share/novnc/ 6080 localhost:5901 > /tmp/novnc.log 2>&1 &
           sleep 3
           ss -tln | grep -E "5901|6080" || true
+
+      - name: 3. Tải và chạy Cloudflare Tunnel
+        run: |
+          wget -q https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -O cloudflared
+          chmod +x cloudflared
+          echo "=== ĐỢI LINK TRYCLOUDFLARE XUẤT HIỆN BÊN DƯỚI ==="
+          ./cloudflared tunnel --no-autoupdate --url http://localhost:6080
+
+      - name: 4. Gom và upload log khi job kết thúc
+        if: always()
+        run: |
+          mkdir -p /tmp/vnc-artifacts
+          cp ~/.vnc/*.log ~/.config/tigervnc/*.log /tmp/novnc.log /tmp/vnc-artifacts/ 2>/dev/null || true
+          ls -la /tmp/vnc-artifacts || true
+
+      - name: Upload VNC logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vnc-logs
+          path: /tmp/vnc-artifacts/*
+          if-no-files-found: ignore
